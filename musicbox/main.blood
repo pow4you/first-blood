@@ -18,11 +18,11 @@ pub fn tune() -> Vec<str> {
         ".............................................."
         "...........................o.................."
         "............................o.o..............."
-        "..........................o..o.o.o............"
-        "............o.......o..o.o......o.o.o........."
-        "..o..o..o....o...oo...o.o..........o.o...o...."
-        ".o..o..o......o.o....o................o.o....."
-        "o..o..o..o.....o.......................o..o..."
+        ".............................o.o.o............"
+        "............o.......o..o..o.....o.o.o........."
+        "..o..o..o....o...oo...o..o.........o.o...o..o."
+        ".o..o..o......o.o....o..o.............o.o....."
+        "o..o..o..o.....o.......................o..o..o"
     ]
 }
 
@@ -48,7 +48,7 @@ pub fn frequency(semitones: f64) -> f64
 pub fn fade(t: f64) -> f64 {
     // YOUR TURN 2: this is on or off, so it beeps. A real note starts at 1 and gets quieter
     // smoothly. `std.f64.exp(x)` is 1 when x is 0, and shrinks towards 0 as x goes negative.
-    if t < 0.15 { 1f64 } else { std.f64.exp(-1.5 * t) }
+    std.f64.exp(-1.5 * t)
 }
 
 /// One pling, `t` seconds after it was plucked: a wave, plus a quieter one that's 4 times faster.
