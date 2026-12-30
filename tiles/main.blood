@@ -3,7 +3,13 @@ namespace tiles
 @derive(Copy)
 pub struct Grid { size: u32 = 256, block: u32 = 32 }
 
-pub fn Grid.across(g: Grid) -> u32 { g.size / g.block }
+pub fn Grid.across(g: Grid) -> u32
+    requires g.block > 0
+    requires g.size % g.block == 0
+{
+    g.size / g.block
+}
+
 
 @derive(Copy, Eq)
 pub struct Colour { red: u8, green: u8, blue: u8 }
@@ -19,6 +25,15 @@ pub fn Tile.colour(t: Tile) -> Colour {
     }
 }
 
+/// Can these two tiles be neighbours?
+pub fn Tile.fits(a: Tile, b: Tile) -> bool {
+    match (a, b) {
+        (.Grass, .Water) => false
+        (.Water, .Grass) => false
+        _ => true
+    }
+}
+
 pub fn random_tile() -> Tile needs { std.sys.Random } fails { std.os.Errno } {
     let roll: u8 = std.rand.below(3)?.to_u8()
     match roll {
@@ -28,14 +43,48 @@ pub fn random_tile() -> Tile needs { std.sys.Random } fails { std.os.Errno } {
     }
 }
 
-pub fn picture() -> image.Image needs { std.sys.Random } fails { std.os.Errno } {
-    // The map: one tile per block, row after row.
-    let size = Grid {}.size
-    let block = Grid {}.block
-    let across = Grid {}.across()
+/// Does every tile fit the one to its right and the one below it?
+pub fn all_fit(map: [Tile], across: u32) -> bool {
+    let width = across.to_u64()
+    for i in 0..map.len() {
+        let has_right = (i + 1) % width != 0
+        let has_below = i + width < map.len()
+        if has_right && !map[i].fits(map[i + 1]) { return false }
+        if has_below && !map[i].fits(map[i + width]) { return false }
+    }
+    true
+}
 
+/// Would this tile fit in the next free spot on the map?
+pub fn fits_so_far(map: [Tile], width: u64, tile: Tile) -> bool {
+    let i = map.len()
+    let left_ok = i % width == 0 || map[i - 1].fits(tile)
+    let above_ok = i < width || map[i - width].fits(tile)
+    left_ok && above_ok
+}
+
+/// Builds the map row after row, re-rolling each tile until it fits.
+/// This only works because sand fits everything, so it can't get stuck.
+pub fn make_map(grid: Grid) -> Vec<Tile>
+    needs { std.sys.Random }
+    fails { std.os.Errno }
+    ensures { map => all_fit(map, grid.across()) }
+{
+    let width = grid.across().to_u64()
     let map: Vec<Tile> = []
-    for _ in 0..across * across { map.push(random_tile()?) }
+    for i in 0..width * width {
+        let tile = random_tile()?
+        while !fits_so_far(map, width, tile) { tile = random_tile()? }
+        map.push(tile)
+    }
+    map
+}
+
+pub fn picture(grid: Grid) -> image.Image needs { std.sys.Random } fails { std.os.Errno } {
+    let size = grid.size
+    let block = grid.block
+    let across = grid.across()
+    let map = make_map(grid)?
 
     let pixels: Vec<u8> = []
     for y in 0..size {
@@ -56,14 +105,12 @@ pub fn picture() -> image.Image needs { std.sys.Random } fails { std.os.Errno } 
 pub fn main()
     needs { std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { std.sys.IoError, std.sys.Nonzero, std.os.Errno, image.Error } {
-    std.sys.Fs.write("picture.png", image.png_encode(picture()?)?)?
+    std.sys.Fs.write("picture.png", image.png_encode(picture(Grid { block: 8 })?)?)?
 
     let viewer = std.sys.command("open")
     std.sys.arg(mut viewer, "picture.png")
     let _ = std.sys.Process.run(viewer)?
 }
-
-// Both tests fail until you've done your part.
 
 test "1: every tile has its own colour" {
     let grass = Tile.Grass.colour()
@@ -85,5 +132,25 @@ test "2: all three tiles turn up" {
             }
         }
         assert grass && sand && water
+    }
+}
+
+test "3: only grass and water can't touch" {
+    assert !Tile.Grass.fits(.Water)
+    assert !Tile.Water.fits(.Grass)
+    assert Tile.Grass.fits(.Sand)
+    assert Tile.Water.fits(.Sand)
+}
+
+test "4: all_fit spots a bad neighbour" {
+    assert all_fit([Tile.Grass, .Sand, .Sand, .Water], 2)
+    assert !all_fit([Tile.Grass, .Water, .Sand, .Sand], 2) // side by side
+    assert !all_fit([Tile.Grass, .Sand, .Water, .Sand], 2) // on top of each other
+}
+
+test "5: every map follows the rules" {
+    provide { std.sys.Random.Live } {
+        let grid = Grid { block: 8 }
+        for _ in 0..50 { assert all_fit(make_map(grid)?, grid.across()) }
     }
 }
