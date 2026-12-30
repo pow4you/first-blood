@@ -1,0 +1,6 @@
+Package {
+    name: "tiles"
+    version: "0.1.0"
+    entry: "tiles.main"
+    deps: [Dep { name: "image", source: .Blood }]
+}

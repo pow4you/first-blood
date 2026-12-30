@@ -1,0 +1,84 @@
+namespace tiles
+
+const SIZE: u32 = 256 // the picture is SIZE x SIZE pixels
+const BLOCK: u32 = 32 // each tile is BLOCK x BLOCK pixels
+
+@derive(Copy, Eq)
+pub struct Colour { red: u8, green: u8, blue: u8 }
+
+@derive(Copy, Eq)
+pub enum Tile { Grass, Sand, Water }
+
+pub fn Tile.colour(t: Tile) -> Colour {
+    match t {
+        .Grass => Colour { red: 32, green: 186, blue: 64 }
+        .Sand => Colour { red: 224, green: 186, blue: 0 }
+        .Water => Colour { red: 2, green: 64, blue: 186 }
+    }
+}
+
+pub fn random_tile() -> Tile needs { std.sys.Random } fails { std.os.Errno } {
+    let roll: u8 = std.rand.below(3)?.to_u8()
+    match roll {
+        0 => .Grass
+        1 => .Sand
+        _ => .Water
+    }
+}
+
+pub fn picture() -> image.Image needs { std.sys.Random } fails { std.os.Errno } {
+    // The map: one tile per block, row after row.
+    let across = SIZE / BLOCK
+    let map: Vec<Tile> = []
+    for _ in 0..across * across { map.push(random_tile()?) }
+
+    let pixels: Vec<u8> = []
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let column = x / BLOCK
+            let row = y / BLOCK
+            let tile = map[(row * across + column).to_u64()]
+            let colour = tile.colour()
+            pixels.push(colour.red)
+            pixels.push(colour.green)
+            pixels.push(colour.blue)
+            pixels.push(255)
+        }
+    }
+    image.Image { w: SIZE, h: SIZE, pixels }
+}
+
+pub fn main()
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random }
+    fails { std.sys.IoError, std.sys.Nonzero, std.os.Errno, image.Error } {
+    std.sys.Fs.write("picture.png", image.png_encode(picture()?)?)?
+
+    let viewer = std.sys.command("open")
+    std.sys.arg(mut viewer, "picture.png")
+    let _ = std.sys.Process.run(viewer)?
+}
+
+// Both tests fail until you've done your part.
+
+test "1: every tile has its own colour" {
+    let grass = Tile.Grass.colour()
+    let sand = Tile.Sand.colour()
+    let water = Tile.Water.colour()
+    assert grass != sand && sand != water && grass != water
+}
+
+test "2: all three tiles turn up" {
+    provide { std.sys.Random.Live } {
+        let grass = false
+        let sand = false
+        let water = false
+        for _ in 0..200 {
+            match random_tile()? {
+                .Grass => { grass = true }
+                .Sand => { sand = true }
+                .Water => { water = true }
+            }
+        }
+        assert grass && sand && water
+    }
+}
