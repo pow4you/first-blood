@@ -1,0 +1,78 @@
+namespace blocks
+
+const SIZE: u32 = 256 // the picture is SIZE x SIZE pixels
+const BLOCK: u32 = 32 // each block is BLOCK x BLOCK pixels
+
+@derive(Copy, Eq)
+pub struct Colour { red: u8, green: u8, blue: u8 }
+
+pub fn random_colour() -> Colour needs { std.sys.Random } fails { std.os.Errno } {
+    Colour {
+        red: std.rand.below(256)?.to_u8()
+        green: std.rand.below(256)?.to_u8()
+        blue: std.rand.below(256)?.to_u8()
+    }
+}
+
+pub fn seed_blocks(blocks: u32) -> Vec<Colour> needs { std.sys.Random } fails { std.os.Errno } {
+    let colours: Vec<Colour> = []
+
+    for _ in 0..blocks*blocks {
+        colours.push(random_colour()?)
+    }
+
+    colours
+}
+
+pub fn picture() -> image.Image needs { std.sys.Random } fails { std.os.Errno } {
+    let pixels: Vec<u8> = []
+    let across = SIZE / BLOCK
+
+
+    // YOUR TURN: this picks one colour for the whole picture.
+    // Give every block its own random colour instead.
+    let colours: Vec<Colour> = seed_blocks(across)?
+
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let column = x / BLOCK
+            let row = y / BLOCK
+
+            let colour = colours[(row * across + column)]
+
+            pixels.push(colour.red)
+            pixels.push(colour.green)
+            pixels.push(colour.blue)
+            pixels.push(255)
+        }
+    }
+    image.Image { w: SIZE, h: SIZE, pixels }
+}
+
+pub fn main()
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random }
+    fails { std.sys.IoError, std.sys.Nonzero, std.os.Errno, image.Error } {
+    std.sys.Fs.write("picture.png", image.png_encode(picture()?)?)?
+
+    let viewer = std.sys.command("open")
+    std.sys.arg(mut viewer, "picture.png")
+    let _ = std.sys.Process.run(viewer)?
+}
+
+/// The colour of one pixel, for the test below.
+priv fn colour_at(img: image.Image, x: u32, y: u32) -> Colour {
+    let i = ((y * img.w + x) * 4).to_u64()
+    Colour { red: img.pixels[i], green: img.pixels[i + 1], blue: img.pixels[i + 2] }
+}
+
+test "every pixel in a block has the same colour" {
+    provide { std.sys.Random.Live } {
+        let img = picture()?
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let corner = colour_at(img, x / BLOCK * BLOCK, y / BLOCK * BLOCK)
+                assert colour_at(img, x, y) == corner
+            }
+        }
+    }
+}
