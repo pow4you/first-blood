@@ -1,0 +1,6 @@
+Package {
+    name: "musicbox"
+    version: "0.1.0"
+    entry: "musicbox.main"
+    deps: [Dep { name: "audio", source: .Blood }]
+}

@@ -1,0 +1,127 @@
+namespace musicbox
+
+/// How the music box plays.
+@derive(Copy)
+pub struct MusicBox {
+    rate: u32 = 44100         // numbers per second of sound
+    step_seconds: f64 = 0.22  // time from one column of pins to the next
+    ring_seconds: f64 = 2.0   // how long a note may ring
+    volume: f64 = 0.15        // of one note
+}
+
+/// The cylinder. Each `o` is a pin that plays a note, `.` is silence.
+/// Time runs from left to right, and high notes are at the top.
+// YOUR TURN 3: this only goes up and down. Put the pins wherever you like, and make the
+// rows longer for a longer tune (all 8 must have the same length).
+pub fn tune() -> Vec<str> {
+    [
+        ".............................................."
+        "...........................o.................."
+        "............................o.o..............."
+        "..........................o..o.o.o............"
+        "............o.......o..o.o......o.o.o........."
+        "..o..o..o....o...oo...o.o..........o.o...o...."
+        ".o..o..o......o.o....o................o.o....."
+        "o..o..o..o.....o.......................o..o..."
+    ]
+}
+
+/// The note of each row, in semitones (piano keys) above the A at 440 Hz.
+/// These five notes per octave sound good together, whatever you do.
+pub fn row_note(row: u64) -> f64
+    requires row < 8
+{
+    let notes: Vec<f64> = [19.0, 17.0, 15.0, 12.0, 10.0, 7.0, 5.0, 3.0]
+    notes[row]
+}
+
+/// How fast the note swings, in swings per second (Hz).
+pub fn frequency(semitones: f64) -> f64
+    requires semitones > 0f64
+{
+    // YOUR TURN 1: every note sounds the same. The frequency should double every 12 semitones.
+    // `std.f64.exp2(x)` gives you 2 to the power of x.
+    440f64 * std.f64.exp2(semitones / 12f64)
+}
+
+/// How loud a note still is, `t` seconds after it was plucked.
+pub fn fade(t: f64) -> f64 {
+    // YOUR TURN 2: this is on or off, so it beeps. A real note starts at 1 and gets quieter
+    // smoothly. `std.f64.exp(x)` is 1 when x is 0, and shrinks towards 0 as x goes negative.
+    if t < 0.15 { 1f64 } else { std.f64.exp(-1.5 * t) }
+}
+
+/// One pling, `t` seconds after it was plucked: a wave, plus a quieter one that's 4 times faster.
+pub fn pling(hz: f64, t: f64) -> f64 {
+    let wave = std.f64.sin(std.f64.TAU * hz * t)
+    let sparkle = std.f64.sin(std.f64.TAU * hz * 4.0 * t) * 0.3 * fade(t * 3.0)
+    (wave + sparkle) * fade(t)
+}
+
+/// Is every row of pins as long as the first one?
+pub fn same_length(pins: [str]) -> bool {
+    for row in pins {
+        if row.len() != pins[0].len() { return false }
+    }
+    true
+}
+
+/// Turns the pins into sound: one number from -1 to 1 for each tiny moment.
+pub fn play(box: MusicBox, pins: [str]) -> Vec<f32>
+    requires pins.len() == 8
+    requires same_length(pins)
+{
+    let rate = box.rate.to_f64()
+    let ring = (box.ring_seconds * rate).to_u64()
+    let steps = pins[0].len()
+    let step = (box.step_seconds * rate).to_u64()
+    let sound: Vec<f64> = Vec.filled(steps * step + ring, 0.0)
+
+    for row in 0..pins.len() {
+        let hz = frequency(row_note(row))
+        for column in 0..pins[row].len() {
+            if pins[row].byte(column) != 'o' { continue }
+            // Add this note on top of whatever is already ringing.
+            for i in 0..ring {
+                sound[column * step + i] += pling(hz, i.to_f64() / rate) * box.volume
+            }
+        }
+    }
+    [std.num.clamp(s, -1.0, 1.0).to_f32() for s in sound]
+}
+
+pub fn main()
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.sys.Nonzero, audio.Error } {
+    let box = MusicBox {}
+    let sound = play(box, tune())
+    std.sys.Fs.write("music.wav", audio.encode_wav_mono_i16(sound, box.rate)?)?
+
+    let player = std.sys.command("afplay")
+    std.sys.arg(mut player, "music.wav")
+    let _ = std.sys.Process.run(player)?
+}
+
+priv fn close(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.01 }
+
+test "1: 12 semitones up doubles the frequency" {
+    assert close(frequency(0.0), 440.0)
+    assert close(frequency(12.0), 880.0)
+    assert close(frequency(24.0), 1760.0)
+    assert close(frequency(-12.0), 220.0)
+    assert close(frequency(3.0), 523.25)
+}
+
+test "2: a note starts at full volume and slowly fades away" {
+    assert close(fade(0.0), 1.0)
+    for i in 0..20u64 {
+        let t = i.to_f64() / 10.0
+        assert fade(t + 0.1) < fade(t)
+    }
+    assert fade(2.0) > 0.0 && fade(2.0) < 0.05
+}
+
+test "3: the cylinder has 8 rows of the same length" {
+    let pins = tune()
+    assert pins.len() == 8 && same_length(pins)
+}
