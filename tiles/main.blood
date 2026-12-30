@@ -1,7 +1,9 @@
 namespace tiles
 
-const SIZE: u32 = 256 // the picture is SIZE x SIZE pixels
-const BLOCK: u32 = 32 // each tile is BLOCK x BLOCK pixels
+@derive(Copy)
+pub struct Grid { size: u32 = 256, block: u32 = 32 }
+
+pub fn Grid.across(g: Grid) -> u32 { g.size / g.block }
 
 @derive(Copy, Eq)
 pub struct Colour { red: u8, green: u8, blue: u8 }
@@ -28,15 +30,18 @@ pub fn random_tile() -> Tile needs { std.sys.Random } fails { std.os.Errno } {
 
 pub fn picture() -> image.Image needs { std.sys.Random } fails { std.os.Errno } {
     // The map: one tile per block, row after row.
-    let across = SIZE / BLOCK
+    let size = Grid {}.size
+    let block = Grid {}.block
+    let across = Grid {}.across()
+
     let map: Vec<Tile> = []
     for _ in 0..across * across { map.push(random_tile()?) }
 
     let pixels: Vec<u8> = []
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let column = x / BLOCK
-            let row = y / BLOCK
+    for y in 0..size {
+        for x in 0..size {
+            let column = x / block
+            let row = y / block
             let tile = map[(row * across + column).to_u64()]
             let colour = tile.colour()
             pixels.push(colour.red)
@@ -45,7 +50,7 @@ pub fn picture() -> image.Image needs { std.sys.Random } fails { std.os.Errno } 
             pixels.push(255)
         }
     }
-    image.Image { w: SIZE, h: SIZE, pixels }
+    image.Image { w: size, h: size, pixels }
 }
 
 pub fn main()
