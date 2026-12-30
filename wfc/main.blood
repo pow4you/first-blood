@@ -1,0 +1,242 @@
+namespace wfc
+
+@derive(Copy)
+pub struct Grid { size: u32 = 256, block: u32 = 4 }
+
+pub fn Grid.across(g: Grid) -> u32
+    requires g.block > 0
+    requires g.size % g.block == 0
+{
+    g.size / g.block
+}
+
+@derive(Copy, Eq)
+pub struct Colour { red: u8, green: u8, blue: u8 }
+
+// The tiles, from low to high.
+
+@derive(Copy, Eq, Show)
+pub enum Tile { Deep, Water, Sand, Grass, Forest }
+
+pub fn all_tiles() -> Vec<Tile> { [.Deep, .Water, .Sand, .Grass, .Forest] }
+
+pub fn Tile.colour(t: Tile) -> Colour {
+    match t {
+        .Deep => Colour { red: 0, green: 30, blue: 110 }
+        .Water => Colour { red: 2, green: 64, blue: 186 }
+        .Sand => Colour { red: 224, green: 186, blue: 0 }
+        .Grass => Colour { red: 32, green: 186, blue: 64 }
+        .Forest => Colour { red: 10, green: 95, blue: 35 }
+    }
+}
+
+pub fn Tile.height(t: Tile) -> i32 {
+    match t {
+        .Deep => 0
+        .Water => 1
+        .Sand => 2
+        .Grass => 3
+        .Forest => 4
+    }
+}
+
+/// How often a tile gets picked. Bigger numbers mean more of it.
+pub fn Tile.weight(t: Tile) -> u64 {
+    match t {
+        .Deep => 1
+        .Water => 1
+        .Sand => 1
+        .Grass => 1
+        .Forest => 1
+    }
+}
+
+/// Can these two tiles be neighbours?
+pub fn Tile.fits(a: Tile, b: Tile) -> bool {
+    // YOUR TURN 1: right now everything fits. Only allow tiles whose heights are
+    // the same or one step apart. `a.height()` gives you a number you can subtract.
+    a.height() >= b.height() -1 && a.height() <=  b.height() +1
+}
+
+/// Could `tile` still sit next to a square that has these options left?
+pub fn still_possible(tile: Tile, neighbour: [Tile]) -> bool {
+    // YOUR TURN 2: right now nothing is ever crossed out. Answer true only if `tile`
+    // fits at least one of the tiles in `neighbour`.
+    neighbour.any {i => tile.fits(i)}
+}
+
+/// Every square on the map, with the tiles it could still become.
+pub struct Wave { width: u64, options: Vec<Vec<Tile>> }
+
+pub fn Wave.new(width: u64) -> Wave {
+    let options: Vec<Vec<Tile>> = []
+    for _ in 0..width * width { options.push(all_tiles()) }
+    Wave { width, options }
+}
+
+/// The undecided square with the fewest options left, or `.None` when all are decided.
+pub fn Wave.most_limited(w: Wave) -> Option<u64> {
+    // YOUR TURN 3: this takes the first undecided square it finds. Look at all of them
+    // and answer the one with the smallest count.
+
+
+    let location = 0u64
+    let fewest = std.u64.MAX
+    for i in 0..w.options.len() {
+        let count = w.options[i].len()
+        if count > 1 && count < fewest {
+            fewest = count
+            location = i
+        }
+    }
+    if fewest == std.u64.MAX { .None } else { .Some(location) }
+}
+
+/// The squares left, right, above and below square `i`.
+pub fn neighbours(i: u64, width: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if i % width != 0 { out.push(i - 1) }
+    if (i + 1) % width != 0 { out.push(i + 1) }
+    if i >= width { out.push(i - width) }
+    if i + width < width * width { out.push(i + width) }
+    out
+}
+
+/// Square `start` just changed, so cross out what no longer fits around it, and around that,
+/// and so on. Answers false if a square has nothing left.
+pub fn Wave.spread(mut w: Wave, start: u64) -> bool {
+    let todo: Vec<u64> = [start]
+    while (try todo.pop()).ok() is .Some(here) {
+        let here_options = w.options[here].clone()
+        for n in neighbours(here, w.width) {
+            let before = w.options[n].len()
+            w.options[n].retain { tile => still_possible(tile, here_options) }
+            let after = w.options[n].len()
+            if after == 0 { return false }
+            if after < before { todo.push(n) }
+        }
+    }
+    true
+}
+
+/// Picks one of the options, using the weights.
+pub fn choose(options: [Tile]) -> Tile
+    needs { std.sys.Random }
+    fails { std.os.Errno }
+    requires options.len() > 0
+{
+    let total: u64 = 0
+    for tile in options { total += tile.weight() }
+    let roll = std.rand.below(std.rand.Bound(total))?
+    for tile in options {
+        if roll < tile.weight() { return tile }
+        roll -= tile.weight()
+    }
+    options[0]
+}
+
+/// One attempt at a whole map. `.None` means it got stuck.
+pub fn attempt(width: u64) -> Option<Vec<Tile>> needs { std.sys.Random } fails { std.os.Errno } {
+    let wave = Wave.new(width)
+    let next: Option<u64> = .Some(std.rand.below(std.rand.Bound(width * width))?)
+    while next is .Some(here) {
+        let tile = choose(wave.options[here])?
+        wave.options[here] = [tile]
+        if !wave.spread(here) { return .None }
+        next = wave.most_limited()
+    }
+    .Some([options[0] for options in wave.options])
+}
+
+/// Does every tile fit the one to its right and the one below it?
+pub fn all_fit(map: [Tile], across: u32) -> bool {
+    let width = across.to_u64()
+    for i in 0..map.len() {
+        let has_right = (i + 1) % width != 0
+        let has_below = i + width < map.len()
+        if has_right && !map[i].fits(map[i + 1]) { return false }
+        if has_below && !map[i].fits(map[i + width]) { return false }
+    }
+    true
+}
+
+@derive(Copy, Show)
+pub struct Stuck { attempts: u64 }
+
+pub fn make_map(grid: Grid) -> Vec<Tile>
+    needs { std.sys.Random }
+    fails { std.os.Errno, Stuck }
+    ensures { map => all_fit(map, grid.across()) }
+{
+    for _ in 0..100u64 {
+        if attempt(grid.across().to_u64())? is .Some(map) { return map }
+    }
+    fail Stuck { attempts: 100 }
+}
+
+pub fn picture(grid: Grid) -> image.Image
+    needs { std.sys.Random }
+    fails { std.os.Errno, Stuck } {
+    let across = grid.across()
+    let map = make_map(grid)?
+    let pixels: Vec<u8> = []
+    for y in 0..grid.size {
+        for x in 0..grid.size {
+            let tile = map[(y / grid.block * across + x / grid.block).to_u64()]
+            let colour = tile.colour()
+            pixels.push(colour.red)
+            pixels.push(colour.green)
+            pixels.push(colour.blue)
+            pixels.push(255)
+        }
+    }
+    image.Image { w: grid.size, h: grid.size, pixels }
+}
+
+pub fn main()
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random }
+    fails { std.sys.IoError, std.sys.Nonzero, std.os.Errno, Stuck, image.Error } {
+    std.sys.Fs.write("picture.png", image.png_encode(picture(Grid {})?)?)?
+
+    let viewer = std.sys.command("open")
+    std.sys.arg(mut viewer, "picture.png")
+    let _ = std.sys.Process.run(viewer)?
+}
+
+test "1: tiles only fit if they are at most one step apart" {
+    assert Tile.Sand.fits(.Sand)
+    assert Tile.Sand.fits(.Water) && Tile.Water.fits(.Sand)
+    assert Tile.Grass.fits(.Forest)
+    assert !Tile.Grass.fits(.Water) && !Tile.Water.fits(.Grass)
+    assert !Tile.Deep.fits(.Forest) && !Tile.Forest.fits(.Deep)
+}
+
+test "2: a tile stays possible if it fits at least one option next door" {
+    assert still_possible(.Grass, [.Deep, .Sand])
+    assert still_possible(.Water, [.Deep])
+    assert !still_possible(.Grass, [.Deep, .Water])
+}
+
+test "3: the undecided square with the fewest options goes first" {
+    let options: Vec<Vec<Tile>> = [
+        [.Deep, .Water, .Sand],
+        [.Sand],
+        [.Grass, .Forest],
+        [.Water, .Sand, .Grass],
+    ]
+    let wave = Wave { width: 2, options }
+    assert wave.most_limited() == .Some(2)
+
+    let decided: Vec<Vec<Tile>> = [[.Sand]]
+    assert Wave { width: 1, options: decided }.most_limited() == .None
+}
+
+test "4: whole maps follow the rules" {
+    provide { std.sys.Random.Live } {
+        let grid = Grid { block: 16 }
+        for _ in 0..10 {
+            let map = make_map(grid)?
+            assert map.len() == 256 && all_fit(map, grid.across())
+        }
+    }
+}

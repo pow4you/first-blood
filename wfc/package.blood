@@ -1,0 +1,6 @@
+Package {
+    name: "wfc"
+    version: "0.1.0"
+    entry: "wfc.main"
+    deps: [Dep { name: "image", source: .Blood }]
+}
