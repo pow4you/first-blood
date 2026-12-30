@@ -55,3 +55,7 @@ They're in the order I made them, and each one is its own small Blood project.
 | `art` | `tiles` |
 |---|---|
 | <img src="images/stripes.png" width="256" alt="Horizontal stripes in green, yellow, turquoise and grey"> | <img src="images/tiles.png" width="256" alt="A map of small grass, sand and water squares"> |
+
+## License
+
+[MIT](LICENSE)
