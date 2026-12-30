@@ -1,0 +1,138 @@
+/// The syntax tour, as runnable tests. Run with `blood test`.
+namespace hello.tour
+
+// 1. Functions and variables
+
+fn sum_to(n: u64) -> u64 {
+    loop (i: u64 = 0, acc: u64 = 0) {
+        if i > n { break acc }
+        continue(i + 1, acc + i)
+    }
+}
+
+test "a loop can carry state" {
+    assert sum_to(10) == 55
+}
+
+test "strings interpolate" {
+    let name = "Blood"
+    let age: u64 = 1
+    assert "hi $name (${age + 1})" == "hi Blood (2)"
+}
+
+// 2. Types and matching
+
+pub struct Line { sku: str, qty: u64 = 1 }
+
+@derive(Copy, Eq, Show)
+pub enum Status { Open, Paid { at: u64 } }
+
+pub fn Line.total(l: Line) -> u64 { l.qty * 3 }
+
+fn both(a: Option<u64>, b: Option<u64>) -> u64 {
+    match (a, b) { (.Some(x), .Some(y)) => x + y, _ => 0 }
+}
+
+fn or_zero(x: Option<u64>) -> u64 {
+    let .Some(v) = x else { return 0 }
+    v
+}
+
+test "fields have defaults and functions become methods" {
+    let line = Line { sku: "tea" }
+    assert line.total() == 3
+}
+
+test "enums match and print" {
+    let paid = Status.Paid { at: 3 }
+    assert "$paid" == "Status.Paid { at: 3 }"
+    assert both(.Some(1), .Some(2)) == 3
+    assert both(.Some(1), .None) == 0
+    assert or_zero(.Some(7)) == 7
+    assert or_zero(.None) == 0
+}
+
+// 3. Ownership
+
+fn bump(mut n: u64) { n += 1 }
+
+fn longer(x: str, y: str) -> view str {
+    if x.len() >= y.len() { x } else { y }
+}
+
+test "mut lets a function change its argument" {
+    let n: u64 = 1
+    bump(mut n)
+    assert n == 2
+}
+
+test "a view borrows without lifetimes" {
+    let a = "sun"
+    let b = "orbit"
+    assert longer(a, b) == "orbit"
+}
+
+// 4. Errors
+
+@derive(Copy, Show)
+struct TooBig { n: u64 }
+
+fn checked(n: u64) -> u64 fails { TooBig } {
+    if n > 100 { fail TooBig { n } } else { n }
+}
+
+test "pass up, default, or handle a failure" {
+    assert checked(5)? == 5
+    assert (checked(200) ?? 100) == 100
+    let handled = try { checked(200)? } catch { TooBig { n } => n - 1 }
+    assert handled == 199
+}
+
+// 5. Effects
+
+fn round_trip() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.write_text("note.txt", "hi")?
+    std.sys.Fs.read_text("note.txt")?
+}
+
+test "a file round trip that never touches the disk" {
+    provide { std.sys.MemFs } { assert round_trip()? == "hi" }
+}
+
+// 6. Closures and lists
+
+struct Entry { name: str, ok: bool }
+
+test "comprehensions and closures" {
+    let entries: Vec<Entry> = [Entry { name: "a", ok: true }, Entry { name: "b", ok: false }]
+    let names = [entry.name.clone() for entry in entries if entry.ok]
+    assert names.len() == 1
+    assert names[0] == "a"
+    let nums: Vec<u64> = [1, 2, 3, 4]
+    let even = nums.filter { x => x % 2 == 0 }
+    assert even.len() == 2
+}
+
+// 7. Property tests
+
+fn page_count_buggy(rows: u64) -> u64 { rows / 25 }
+
+fn page_count(rows: u64) -> u64 { (rows + 24) / 25 }
+
+// Remove the @skip line to watch Blood shrink the failure from 535 rows to 1.
+@skip("fails on purpose: rounds down when the last page is partly full")
+test "buggy: all rows fit on the pages" (seed: u64, mut random: std.Tape) {
+    let rows = random.pick(1000)
+    assert page_count_buggy(rows) * 25 >= rows
+}
+
+test "all rows fit on the pages" (seed: u64, mut random: std.Tape) {
+    let rows = random.pick(1000)
+    assert page_count(rows) * 25 >= rows
+}
+
+// Traps
+
+test "integer conversions wrap" {
+    assert (-4i64).to_u64() == std.u64.MAX - 3
+}
