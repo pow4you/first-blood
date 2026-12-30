@@ -1,0 +1,56 @@
+namespace art
+
+/// Builds a square picture. Every pixel is 4 numbers: red, green, blue and opacity.
+pub fn picture(size: u32) -> image.Image
+        needs { std.sys.Random }
+        fails { std.os.Errno }
+    {
+
+    let pixels: Vec<u8> = []
+
+    let red: i32 = 128
+    let green: i32 = 128
+    let blue: i32 = 128
+
+    for y in 0..size {
+        for x in 0..size {
+
+            red += std.rand.below(3)?.to_i32() - 1 // adds -1, 0 or 1
+            red = std.num.clamp(red, 0, 255)
+
+            green += std.rand.below(3)?.to_i32() - 1 // adds -1, 0 or 1
+            green = std.num.clamp(green, 0, 255)
+
+            blue += std.rand.below(3)?.to_i32() - 1 // adds -1, 0 or 1
+            blue = std.num.clamp(blue, 0, 255)
+
+            pixels.push(red.to_u8())
+            pixels.push(green.to_u8())
+            pixels.push(blue.to_u8())
+            pixels.push(255) // fully solid, not see-through
+        }
+    }
+    image.Image { w: size, h: size, pixels }
+}
+
+pub fn main()
+        needs { std.sys.Fs, std.sys.Process, std.sys.Random }
+        fails { std.sys.IoError, std.sys.Nonzero, std.os.Errno, image.Error }
+    {
+
+    let png = image.png_encode(picture(256)?)?
+    std.sys.Fs.write("picture.png", png)?
+
+    let viewer = std.sys.command("open")
+    std.sys.arg(mut viewer, "picture.png")
+    let _ = std.sys.Process.run(viewer)?
+}
+
+test "the picture survives being saved as a PNG" {
+    provide { std.sys.Random.Fixed } {
+        let original = picture(8)?
+        let loaded = image.decode(image.png_encode(original)?, image.Caps.default())?
+        assert loaded.w == 8 && loaded.h == 8
+        assert loaded.pixels == original.pixels
+    }
+}
